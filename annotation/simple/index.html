@@ -1,0 +1,883 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Roof type annotator</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  html, body { margin: 0; height: 100%; font: 14px system-ui, sans-serif; }
+  #bar { display: flex; gap: 8px; align-items: center; padding: 6px 10px; border-bottom: 1px solid #ddd; flex-wrap: wrap; }
+  #bar button { padding: 4px 9px; cursor: pointer; }
+  #bar button.on { background: #222; color: #fff; }
+  #bar button:disabled { opacity: .4; cursor: default; }
+  #status { margin-left: auto; color: #555; }
+  #main { display: flex; height: calc(100% - 44px); }
+  #map { flex: 1; }
+  #side { width: 250px; padding: 10px; border-left: 1px solid #ddd; overflow: auto; }
+  #side button { display: block; width: 100%; margin: 3px 0; padding: 5px; text-align: left; cursor: pointer; }
+  .sw { display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: middle; border: 1px solid #333; }
+  .hint { color: #555; font-size: 12px; line-height: 1.4; }
+  #sel, #progress, #suggest { white-space: pre-line; }
+  .sugg { outline: 3px dashed #222; outline-offset: -3px; }
+  .sugg-tag { background: #fff; border: 2px solid #222; border-radius: 4px; padding: 2px 6px;
+              font: 600 13px system-ui, sans-serif; white-space: nowrap; transform: translate(0, -50%); }
+  #msg { color: #b00; min-height: 1.2em; margin-top: 8px; }
+  #reward { color: #0a7; font-weight: 600; white-space: pre-line; min-height: 1.2em; margin: 6px 0; }
+  #pace { white-space: pre-line; }
+</style>
+</head>
+<body>
+<div id="bar">
+  <button id="prev" title="Previous footprint (←)">◀ Prev footprint (←)</button>
+  <span id="pos"></span>
+  <button id="next" title="Next footprint (→)">Next footprint (→) ▶</button>
+  <label title="Prev/Next and arrow keys skip footprints that already have a roof type"><input type="checkbox" id="skipdone"> Skip labelled</label>
+  <button id="todo" title="Jump to the next footprint without a roof type">Next unlabelled</button>
+  <button id="acceptnext" title="Shortcut: N. Next unlabelled piece of this footprint, then next unlabelled footprint">Accept &amp; next (N)</button>
+  <span>|</span>
+  <button id="split" title="Shortcut: S">Line split (S)</button>
+  <button id="rectsplit" title="Shortcut: B">Rotated rectangle split (B)</button>
+  <button id="circsplit" title="Shortcut: C">Circle split (C)</button>
+  <button id="undo" title="Ctrl+Z">Undo (Ctrl+Z)</button>
+  <a href="/api/export" download="roof_labels.geojson">Export GeoJSON</a>
+  <button id="import" title="Load labels from an exported GeoJSON">Import GeoJSON</button>
+  <input type="file" id="importfile" accept=".geojson,.json,application/geo+json" style="display:none">
+  <span id="status"></span>
+</div>
+<div id="main">
+  <div id="map"></div>
+  <div id="side">
+    <h3>Roof type</h3>
+    <div id="types"></div>
+    <button id="clear">Clear type (0)</button>
+    <h3>Parts</h3>
+    <button id="selall">Select all parts (A)</button>
+    <button id="merge">Merge selected parts (M)</button>
+    <button id="reset">Reset footprint to one part (R)</button>
+    <h3>Selected</h3>
+    <div id="sel" class="hint">Click a footprint.</div>
+    <div id="suggest" class="hint"></div>
+    <button id="accept">Accept suggestion (`)</button>
+    <h3>Progress</h3>
+    <div id="progress" class="hint"></div>
+    <h3>Your pace</h3>
+    <div id="pace" class="hint"></div>
+    <div id="reward"></div>
+    <h3>Keys</h3>
+    <div class="hint">
+      1–9 label (1–5 roof types, 6 solar panel, 7 water tank, 8 toughened glass, 9 stone/slate) ·
+      Q wood/planks · E mud · ` accept suggestion · N accept & next (next split piece, then next unlabelled footprint) · 0 clear · S line split (points, then S or Enter) · B rotated rectangle (2 edge clicks, then width click) · C circle split (2 clicks) ·
+      Shift+click adds footprints or parts to the selection (labels apply to all) ·
+      M merges parts of one footprint · A selects all parts of the current footprint ·
+      R resets the selected footprint(s) to one part ·
+      Esc cancel · Tab next part · ←/→ previous/next footprint · Ctrl+Z undo.
+      Footprints show at zoom 15 and closer.
+    </div>
+    <div id="msg"></div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/polygon-clipping@0.15.7/dist/polygon-clipping.umd.min.js"></script>
+<script>
+const CLASSES = {
+  cgi: { label: "CGI sheet", color: "#e67e22" },
+  concrete: { label: "Concrete", color: "#3498db" },
+  tile: { label: "Tile", color: "#c0392b" },
+  thatch: { label: "Thatch", color: "#f1c40f" },
+  other: { label: "Other", color: "#8e44ad" },
+  solar_panel: { label: "Solar panel", color: "#1f4fd1" },
+  water_tank: { label: "Water tank", color: "#0fa3b1" },
+  toughened_glass: { label: "Toughened glass", color: "#7fb3d5" },
+  stone_slate: { label: "Stone / slate", color: "#7f8c8d" },
+  wood_planks: { label: "Wood / planks", color: "#a0522d" },
+  mud: { label: "Mud", color: "#c9a66b" },
+};
+const KEYS = Object.keys(CLASSES);
+const KEY_OF = { wood_planks: "Q", mud: "E" };   // labels without a number key
+const UNLABELLED = "#7f8c8d";
+const MIN_PIECE_M2 = 1;
+const MIN_ZOOM = 15;     // footprints are loaded and drawn at this zoom and closer
+const FOCUS_ZOOM = 18;   // zoom used when moving to a footprint
+const MAX_PARTS = 50;    // must match server
+
+let map, drawn, previewLayer;
+let order = [], orderIdx = new Map(), doneSet = new Set();
+let cache = new Map(), savedJSON = new Map();   // building_id -> {parts, bbox}
+let cur = -1, selBid = null, selPart = 0;
+let selected = [];   // [{bid, k}] parts of one building; the last one is the primary (selBid/selPart)
+let lastPointer = null;  // last map position, used to pick the parent shape when a split starts
+let splitMode = false, splitPts = [], splitShape = null;   // splitPts: L.LatLng cut points; splitShape: null | "rect" | "circle"
+let undoStack = [], saveTimer = null, viewSeq = 0;
+const $ = id => document.getElementById(id);
+const clone = x => JSON.parse(JSON.stringify(x));
+const say = t => { $("msg").textContent = t || ""; };
+const setStatus = t => { $("status").textContent = t; };
+
+async function api(path) {
+  const r = await fetch(path);
+  if (!r.ok) throw new Error(`${path} → ${r.status}`);
+  return r.json();
+}
+
+// ---- geometry (GeoJSON is [lon, lat]; Leaflet wants [lat, lon]) ----
+function polygons(geom) {
+  return geom.type === "MultiPolygon" ? geom.coordinates : [geom.coordinates];
+}
+function toLatLngs(geom) {
+  return polygons(geom).map(p => p.map(r => r.map(([x, y]) => [y, x])));
+}
+function ringContains(ring, x, y) {
+  let c = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i], [xj, yj] = ring[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+}
+function geomContains(geom, x, y) {
+  return polygons(geom).some(p => ringContains(p[0], x, y) && !p.slice(1).some(h => ringContains(h, x, y)));
+}
+function ringArea(ring) {
+  const kx = 111320 * Math.cos(ring[0][1] * Math.PI / 180), ky = 110540;
+  let s = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const [x1, y1] = ring[i], [x2, y2] = ring[(i + 1) % ring.length];
+    s += (x1 * kx) * (y2 * ky) - (x2 * kx) * (y1 * ky);
+  }
+  return Math.abs(s) / 2;
+}
+function areaM2(geom) {
+  return polygons(geom).reduce((tot, p) => tot + p.reduce((a, ring, k) => a + (k ? -1 : 1) * ringArea(ring), 0), 0);
+}
+function bboxOf(geom) {
+  let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity;
+  for (const p of polygons(geom)) for (const [x, y] of p[0]) {
+    w = Math.min(w, x); e = Math.max(e, x); s = Math.min(s, y); n = Math.max(n, y);
+  }
+  return [w, s, e, n];
+}
+
+// Cut a part along the infinite line through A and B using two large half-planes.
+// Returns the pieces, or null if the line does not split the part into two real pieces.
+const KNIFE_M = 0.005;  // half-width of the cut in metres: the gap left between pieces is 1 cm
+// Cut a part along a polyline (list of [lon, lat], 2+ points). The cut is a thin strip along the
+// line, with both end segments extended past the part so it crosses it. Returns the pieces, or
+// null if the cut does not separate the part into at least two pieces.
+function splitGeom(geom, line) {
+  const [w, s, e, n] = bboxOf(geom);
+  const kx = 111320 * Math.cos(((s + n) / 2) * Math.PI / 180), ky = 110540;  // metres per degree
+  const toM = ([x, y]) => [x * kx, y * ky];
+  const toD = ([x, y]) => [x / kx, y / ky];
+  const add = (a, b) => [a[0] + b[0], a[1] + b[1]];
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
+  const scale = (a, k) => [a[0] * k, a[1] * k];
+  const unit = a => { const l = Math.hypot(a[0], a[1]); return scale(a, 1 / l); };
+
+  const L = line.map(toM);
+  const R = 2 * Math.hypot((e - w) * kx, (n - s) * ky) + 10;  // metres past each end
+  L[0] = add(L[0], scale(unit(sub(L[0], L[1])), R));
+  const last = L.length - 1;
+  L[last] = add(L[last], scale(unit(sub(L[last], L[last - 1])), R));
+
+  const W = KNIFE_M;
+  const knifeParts = L.map(c => {  // round joint at every vertex
+    const ring = [];
+    for (let i = 0; i <= 12; i++) {
+      const t = 2 * Math.PI * i / 12;
+      ring.push(toD([c[0] + W * Math.cos(t), c[1] + W * Math.sin(t)]));
+    }
+    return [ring];
+  });
+  for (let i = 0; i + 1 < L.length; i++) {  // straight strip for each segment
+    const a = L[i], b = L[i + 1], d = unit(sub(b, a)), nrm = [-d[1] * W, d[0] * W];
+    knifeParts.push([[toD(add(a, nrm)), toD(add(b, nrm)), toD(sub(b, nrm)), toD(sub(a, nrm)), toD(add(a, nrm))]]);
+  }
+  const knife = polygonClipping.union(...knifeParts);
+  const pieces = polygonClipping.difference(polygons(geom), knife)
+    .map(poly => ({ type: "MultiPolygon", coordinates: [poly] }))
+    .filter(g => areaM2(g) >= MIN_PIECE_M2);
+  return pieces.length >= 2 ? pieces : null;
+}
+
+// ---- data ----
+function isDone(parts) { return parts.every(p => p.roof_type); }
+function noteDone(bid) {
+  const b = cache.get(bid);
+  const was = doneSet.has(bid);
+  if (b && isDone(b.parts)) { doneSet.add(bid); if (!was) buildingFinished(bid); }
+  else doneSet.delete(bid);
+}
+function addToCache(rec) {
+  if (cache.has(rec.building_id)) return;
+  cache.set(rec.building_id, { parts: rec.parts, bbox: rec.bbox });
+  savedJSON.set(rec.building_id, JSON.stringify(rec.parts));
+}
+function unsaved() {
+  return [...cache].filter(([bid, b]) => JSON.stringify(b.parts) !== savedJSON.get(bid));
+}
+
+async function flush() {
+  clearTimeout(saveTimer);
+  const todo = unsaved();
+  if (!todo.length) return true;
+  setStatus("Saving…");
+  try {
+    for (const [bid, b] of todo) {
+      const body = JSON.stringify(b.parts);
+      const r = await fetch("/api/building", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ building_id: bid, parts: b.parts }),
+      });
+      if (!r.ok) throw new Error(`save ${bid} → ${r.status} ${(await r.text()).slice(0, 120)}`);
+      savedJSON.set(bid, body);
+    }
+    setStatus("Saved");
+    refreshCounts().catch(() => {});
+    return true;
+  } catch (err) {
+    setStatus("Save failed, retrying");
+    say(err.message);
+    saveTimer = setTimeout(flush, 3000);
+    return false;
+  }
+}
+function scheduleSave() {
+  setStatus("Unsaved…");
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(flush, 400);
+}
+window.addEventListener("beforeunload", e => { if (unsaved().length) e.preventDefault(); });
+
+// Snapshot the parts of each building about to change.
+function pushUndo(bids) {
+  const uniq = [...new Set(bids)];
+  undoStack.push({ items: uniq.map(bid => ({ bid, parts: clone(cache.get(bid).parts) })) });
+  if (undoStack.length > 200) undoStack.shift();
+}
+function undo() {
+  const s = undoStack.pop();
+  if (!s) return say("Nothing to undo");
+  for (const it of s.items) {
+    const b = cache.get(it.bid);
+    if (!b) continue;
+    b.parts = it.parts;
+    noteDone(it.bid);
+  }
+  cancelSplit();
+  scheduleSave();
+  focus(s.items[0].bid);
+}
+
+// ---- drawing ----
+function draw() {
+  drawn.clearLayers();
+  const v = map.getBounds();
+  const w = v.getWest(), s = v.getSouth(), e = v.getEast(), n = v.getNorth();
+  const items = [];
+  for (const [bid, b] of cache) {
+    const [x0, y0, x1, y1] = b.bbox;
+    if (x1 < w || x0 > e || y1 < s || y0 > n) continue;
+    b.parts.forEach((p, k) => items.push({ bid, k, p }));
+  }
+  // selected parts last so their outlines sit on top
+  const isSel = it => selected.some(s => s.bid === it.bid && s.k === it.k);
+  items.sort((a, b) => isSel(a) - isSel(b));
+  for (const { bid, k, p } of items) {
+    const sel = selected.some(s => s.bid === bid && s.k === k);
+    const col = p.roof_type ? CLASSES[p.roof_type].color : UNLABELLED;
+    L.polygon(toLatLngs(p.geometry), {
+      color: sel ? "#ffea00" : "#222", weight: sel ? 4 : 1,
+      fillColor: col, fillOpacity: p.roof_type ? 0.6 : 0.25, interactive: false,
+    }).addTo(drawn);
+  }
+  // callout: the suggested label sits outside the selected part, joined to it by a dotted leader
+  if (suggestTop && suggestP !== null && selected.length === 1) {
+    const part = cache.get(selBid)?.parts[selPart];
+    if (part) {
+      const [w0, s0, e0, n0] = bboxOf(part.geometry);
+      const c = CLASSES[suggestTop];
+      const anchor = map.latLngToLayerPoint([(s0 + n0) / 2, (w0 + e0) / 2]);
+      const corner = map.latLngToLayerPoint([n0, e0]);  // north-east corner of the part's box
+      const labelAt = map.layerPointToLatLng(L.point(corner.x + 40, corner.y - 20));
+      L.polyline([map.layerPointToLatLng(anchor), labelAt], {
+        color: c.color, weight: 2, dashArray: "2 6", interactive: false,
+      }).addTo(drawn);
+      L.circleMarker(map.layerPointToLatLng(anchor), {
+        radius: 3, color: c.color, fillColor: c.color, fillOpacity: 1, interactive: false,
+      }).addTo(drawn);
+      const tag = L.divIcon({
+        className: "", iconSize: null,
+        html: `<div class="sugg-tag" style="border-color:${c.color}">${c.label} ${Math.round(suggestP * 100)}%</div>`,
+      });
+      L.marker(labelAt, { icon: tag, interactive: false }).addTo(drawn);
+    }
+  }
+  updateSel();
+  updateStat(items.length);
+  $("split").classList.toggle("on", splitMode);
+}
+function updateSel() {
+  const b = selBid && cache.get(selBid);
+  if (!b) return ($("sel").textContent = "Click a footprint.");
+  const p = b.parts[selPart];
+  const label = p.roof_type ? CLASSES[p.roof_type].label : "not set";
+  $("sel").textContent =
+    `Footprint ${cur + 1} of ${order.length}\nBuilding ${selBid}\n` +
+    (selected.length > 1 ? `${selected.length} parts selected\n` : `Part ${selPart + 1} of ${b.parts.length}\n`) +
+    `Type: ${label}\nArea: ${Math.round(areaM2(p.geometry))} m²`;
+}
+function updateStat(visible) {
+  $("pos").textContent = order.length ? `${cur + 1} / ${order.length}` : "";
+  $("progress").textContent =
+    `Labelled: ${doneSet.size} / ${order.length}\nShowing ${visible} parts in view.`;
+  $("prev").disabled = cur <= 0;
+  $("next").disabled = cur >= order.length - 1;
+}
+
+// ---- loading and moving ----
+async function loadView() {
+  const seq = ++viewSeq;
+  if (map.getZoom() < MIN_ZOOM) {
+    say(`Zoom in to level ${MIN_ZOOM} or closer to see footprints.`);
+    return draw();
+  }
+  const v = map.getBounds();
+  const q = [v.getWest(), v.getSouth(), v.getEast(), v.getNorth()].join(",");
+  try {
+    const recs = await api(`/api/buildings?bbox=${q}`);
+    if (seq !== viewSeq) return;
+    recs.forEach(addToCache);
+    say(recs.length >= 3000 ? "Showing the first 3000 footprints; zoom in for the rest." : "");
+    draw();
+  } catch (err) {
+    say("Load failed: " + err.message);
+  }
+}
+
+// Centre the map on a footprint, select it (optionally a part), and load what is around it.
+async function focus(bid, part = 0) {
+  if (!cache.has(bid)) addToCache(await api(`/api/building/${bid}`));
+  cur = orderIdx.get(bid) ?? cur;
+  setSelection([{ bid, k: Math.min(part, cache.get(bid).parts.length - 1) }]);
+  cancelSplit();
+  const [w, s, e, n] = cache.get(bid).bbox;
+  map.setView([(s + n) / 2, (w + e) / 2], Math.max(map.getZoom(), FOCUS_ZOOM));
+  await loadView();
+}
+function goTo(i) {
+  if (i < 0 || i >= order.length) return say(i < 0 ? "This is the first footprint." : "This is the last footprint.");
+  say("");
+  return focus(order[i]).catch(err => say("Load failed: " + err.message));
+}
+// Prev/Next: one footprint, or the next unlabelled one when "Skip labelled" is on.
+function step(dir) {
+  const skip = $("skipdone").checked;
+  let i = cur + dir;
+  while (skip && i >= 0 && i < order.length && doneSet.has(order[i])) i += dir;
+  if (i < 0 || i >= order.length) {
+    return say(skip ? `No unlabelled footprints ${dir < 0 ? "before" : "after"} this one.`
+                    : (dir < 0 ? "This is the first footprint." : "This is the last footprint."));
+  }
+  return goTo(i);
+}
+function nextUnlabelled() {
+  for (let i = cur + 1; i < order.length; i++) if (!doneSet.has(order[i])) return goTo(i);
+  say("No unlabelled footprints after this one.");
+}
+
+// ---- pace and points: kept in this browser only (localStorage); nothing is sent to the server ----
+const REWARD_KEY = "labelRewards";
+const rew = Object.assign({ day: "", today: 0, points: 0 }, JSON.parse(localStorage.getItem(REWARD_KEY) || "{}"));
+const session = { start: Date.now(), buildings: 0, parts: 0, auto: 0, manual: 0, streak: 0, bestStreak: 0, finished: [] };
+let autoMode = false;
+const MILESTONES = [10, 25, 50, 100];
+function saveRewards() { localStorage.setItem(REWARD_KEY, JSON.stringify(rew)); }
+function rollDay() {
+  const today = new Date().toLocaleDateString("en-CA");  // local calendar day, YYYY-MM-DD
+  if (rew.day !== today) { rew.day = today; rew.today = 0; }
+}
+function comboMultiplier(streak) { return streak >= 6 ? 3 : streak >= 3 ? 2 : 1; }
+function celebrate(text) {
+  $("reward").textContent = text;
+  clearTimeout(celebrate.timer);
+  celebrate.timer = setTimeout(() => { $("reward").textContent = ""; }, 4000);
+}
+function rewardLabels(n, k, auto) {
+  rollDay();
+  session.parts += n;
+  if (auto) {
+    session.auto += n;
+    session.streak += n;  // consecutive auto-labelled parts
+    session.bestStreak = Math.max(session.bestStreak, session.streak);
+    const before = comboMultiplier(session.streak - n);
+    const m = comboMultiplier(session.streak);
+    const pts = 3 * n * m;
+    rew.points += pts;
+    if (m > before) celebrate(`Auto-label combo x${m}! +${pts} points`);
+    else if (m > 1) celebrate(`+${pts} points (combo x${m})`);
+  } else {
+    session.manual += n;
+    if (session.streak >= 3) celebrate(`Combo ended at ${session.streak}. Keep going with the suggestions!`);
+    session.streak = 0;
+    if (k !== null) rew.points += n;  // clearing a type earns nothing
+  }
+  saveRewards();
+  updatePace();
+}
+function buildingFinished(bid) {
+  rollDay();
+  session.buildings += 1;
+  session.finished.push(Date.now());
+  rew.today += 1;
+  rew.points += 10;
+  saveRewards();
+  const hit = MILESTONES.find(m => m === rew.today);
+  celebrate(hit ? `Milestone: ${hit} buildings finished today! +10 points` : `Building ${bid} finished. +10 points`);
+  updatePace();
+}
+function updatePace() {
+  rollDay();
+  const mins = (Date.now() - session.start) / 60000;
+  const perHour = mins >= 2 ? (session.buildings / mins * 60).toFixed(0) : "–";
+  const tenAgo = Date.now() - 10 * 60000;
+  const last10 = session.finished.filter(t => t >= tenAgo).length;
+  const total = session.auto + session.manual;
+  const autoShare = total ? Math.round(100 * session.auto / total) : 0;
+  const m = comboMultiplier(session.streak);
+  $("pace").textContent =
+    `Session: ${mins.toFixed(0)} min\n` +
+    `Buildings finished: ${session.buildings} (${perHour}/hour)\n` +
+    `Last 10 min: ${last10}\n` +
+    `Parts labelled: ${total} (${autoShare}% auto-labeller)\n` +
+    `Today: ${rew.today} buildings\n` +
+    `Points: ${rew.points} · streak ${session.streak} (x${m})`;
+}
+
+// ---- actions ----
+function setType(k) {
+  if (!selected.length) return say("Select a footprint first.");
+  const changes = selected.filter(s => cache.get(s.bid).parts[s.k].roof_type !== k);
+  if (!changes.length) return;
+  rewardLabels(changes.length, k, autoMode);
+  pushUndo(changes.map(s => s.bid));
+  for (const s of changes) cache.get(s.bid).parts[s.k].roof_type = k;
+  for (const bid of new Set(changes.map(s => s.bid))) noteDone(bid);
+  scheduleSave();
+  draw();
+}
+// Total parts per label across all footprints, shown next to each label button.
+async function refreshCounts() {
+  const counts = await api("/api/counts");
+  document.querySelectorAll(".cnt").forEach(el => { el.textContent = `(${counts[el.dataset.k] || 0})`; });
+}
+function setSelection(list) {
+  selected = list;
+  const last = list[list.length - 1];
+  selBid = last ? last.bid : null;
+  selPart = last ? last.k : 0;
+  syncUrl();
+  if (list.length === 1) requestSuggestion(list[0]);
+  else clearSuggestion();
+}
+
+// ---- suggestions: the local model's guess for the selected part, learned from saved labels ----
+let suggestToken = 0, suggestTop = null, suggestP = null;
+function clearSuggestion() {
+  suggestToken++;
+  suggestTop = null;
+  suggestP = null;
+  $("suggest").textContent = "";
+  markSuggested(null);
+}
+function markSuggested(label) {
+  document.querySelectorAll("#types button").forEach(b => b.classList.toggle("sugg", b.dataset.k === label));
+}
+async function requestSuggestion(part) {
+  const b = cache.get(part.bid);
+  if (!b) return;
+  const my = ++suggestToken;
+  const bb = bboxOf(b.parts[part.k].geometry);
+  suggestTop = null;  // drop the previous part's suggestion from the map and panel
+  suggestP = null;
+  $("suggest").textContent = "Thinking…";
+  try {
+    const r = await api(`/api/suggest?bbox=${bb.join(",")}`);
+    if (my !== suggestToken) return;
+    if (!r.ready) {
+      suggestTop = null;
+      suggestP = null;
+      markSuggested(null);
+      $("suggest").textContent = r.message || "No suggestion.";
+      return;
+    }
+    suggestTop = r.suggestions[0].label;
+    suggestP = r.suggestions[0].p;
+    const lines = r.suggestions.map(s => `${CLASSES[s.label].label} ${Math.round(s.p * 100)}%`).join("\n");
+    const total = Object.values(r.examples).reduce((a, n) => a + n, 0);
+    const cv = r.cv_accuracy === null ? "not enough labels to measure" : `${Math.round(r.cv_accuracy * 100)}%`;
+    $("suggest").textContent =
+      `Suggested (press \` to accept):\n${lines}\n\nLearned from ${total} labelled parts. Held-out accuracy: ${cv}.`;
+    markSuggested(suggestTop);
+    draw();  // shows the map marker
+  } catch (err) {
+    if (my === suggestToken) $("suggest").textContent = "Suggestion unavailable: " + err.message;
+  }
+}
+function acceptSuggestion() {
+  if (!suggestTop) return say("No suggestion for the selected part.");
+  autoMode = true;  // this label came from the auto labeller (for pace and points)
+  try { setType(suggestTop); } finally { autoMode = false; }
+}
+// One part at a time: apply the suggestion, then move on to the next unlabelled footprint.
+// Pieces of the same footprint (after a split) come first; then the next unlabelled footprint.
+function acceptAndNext() {
+  if (!suggestTop) return say("No suggestion for the selected part yet.");
+  const bid = selBid, parts = cache.get(bid).parts, k = selPart;
+  acceptSuggestion();
+  let nk = parts.findIndex((p, i) => i > k && !p.roof_type);
+  if (nk < 0) nk = parts.findIndex(p => !p.roof_type);
+  if (nk >= 0 && nk !== k) {
+    setSelection([{ bid, k: nk }]);
+    return draw();
+  }
+  nextUnlabelled();
+}
+// Keep the current building's id in the address bar (?b=<building_id>) so it can be bookmarked.
+// Clearing the selection keeps the last building in the URL.
+function syncUrl() {
+  if (!selBid) return;
+  const u = new URL(location.href);
+  if (u.searchParams.get("b") === selBid) return;
+  u.searchParams.set("b", selBid);
+  history.replaceState(null, "", u);
+}
+function selectAll() {
+  const b = selBid && cache.get(selBid);
+  if (!b) return say("Select a footprint first.");
+  setSelection(b.parts.map((_, k) => ({ bid: selBid, k })));
+  draw();
+}
+function mergeSelected() {
+  if (selected.length < 2) return say("Shift+click two or more parts of one building, then merge.");
+  if (new Set(selected.map(s => s.bid)).size > 1) return say("Merge works on parts of one building. Select parts of one footprint.");
+  const bid = selBid, b = cache.get(bid);
+  const idx = selected.map(s => s.k).sort((x, y) => x - y);
+  const parts = idx.map(k => b.parts[k]);
+  const sameType = parts.every(p => p.roof_type === parts[0].roof_type);
+  const union = polygonClipping.union(...parts.map(p => polygons(p.geometry)));
+  pushUndo([bid]);
+  b.parts = b.parts.filter((_, k) => !idx.includes(k));
+  b.parts.splice(idx[0], 0, {
+    roof_type: sameType ? parts[0].roof_type : null,
+    geometry: { type: "MultiPolygon", coordinates: union },
+  });
+  setSelection([{ bid, k: idx[0] }]);
+  noteDone(bid);
+  scheduleSave();
+  say(sameType ? "Merged." : "Merged. The parts had different types, so set the type again.");
+  draw();
+}
+// Put the selected footprint(s) back to one untouched part, so it can be split again.
+async function resetSelected() {
+  const bids = [...new Set(selected.map(s => s.bid))];
+  if (!bids.length) return say("Select a footprint first.");
+  if (!(await flush())) return;
+  pushUndo(bids);
+  try {
+    for (const bid of bids) {
+      const r = await fetch("/api/reset", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ building_id: bid }),
+      });
+      if (!r.ok) throw new Error(`reset ${bid} → ${r.status}`);
+      const rec = await r.json();
+      cache.get(bid).parts = rec.parts;
+      savedJSON.set(bid, JSON.stringify(rec.parts));
+      noteDone(bid);
+    }
+  } catch (err) {
+    say("Reset failed: " + err.message);
+  }
+  cancelSplit();
+  setSelection([{ bid: bids[0], k: 0 }]);
+  setStatus("Saved");
+  refreshCounts().catch(() => {});
+  draw();
+  say(`Reset ${bids.length} footprint${bids.length > 1 ? "s" : ""} to one part. Undo restores the previous parts.`);
+}
+function cyclePart() {
+  const b = selBid && cache.get(selBid);
+  if (!b) return;
+  setSelection([{ bid: selBid, k: (selPart + 1) % b.parts.length }]);
+  draw();
+}
+// S starts a line cut; S again (or Enter) cuts along the points clicked so far.
+// B starts a rectangle cut and C a circle cut: two clicks each (corner to corner, or centre to edge).
+function toggleSplit() {
+  if (splitMode) return splitShape ? say("Finish the shape by clicking, or Esc to cancel.") : finishSplit();
+  startSplit(null);
+}
+// The footprint part under a lon/lat point, or null.
+function partAt(x, y) {
+  for (const [bid, b] of cache) {
+    const [x0, y0, x1, y1] = b.bbox;
+    if (x < x0 || x > x1 || y < y0 || y > y1) continue;
+    for (let k = 0; k < b.parts.length; k++) {
+      if (geomContains(b.parts[k].geometry, x, y)) return { bid, k };
+    }
+  }
+  return null;
+}
+function startSplit(shape) {
+  cancelSplit();
+  // Nothing active yet: the part under the pointer becomes the parent shape.
+  if (!selBid && lastPointer) {
+    const hit = partAt(lastPointer.lng, lastPointer.lat);
+    if (hit) {
+      cur = orderIdx.get(hit.bid) ?? cur;
+      setSelection([hit]);
+    }
+  }
+  if (!selBid) return say("Point at a footprint part, then start the split.");
+  setSelection([{ bid: selBid, k: selPart }]);  // split works on one part
+  splitMode = true; splitShape = shape; splitPts = [];
+  drawPreview(null);
+  say(shape === null
+    ? "Split: click points along the cut line. S or Enter cuts, Backspace removes the last point, Esc cancels."
+    : (shape === "rect"
+      ? "Rotated rectangle: click the two ends of one side, then move the mouse and click to set the width."
+      : "Circle split: click the centre, then a point on the edge."));
+  draw();
+}
+function cancelSplit() {
+  splitMode = false; splitShape = null; splitPts = [];
+  if (previewLayer) previewLayer.clearLayers();
+}
+// Clicks needed for each shape: rotated rectangle = two edge corners + a width click;
+// circle = centre + a point on the edge.
+const SHAPE_CLICKS = { rect: 3, circle: 2 };
+// Ring of [lon, lat] for a shape from its clicks pts (as [lon, lat] pairs), in metres around pts[0].
+// Returns null if the rectangle's first two corners coincide.
+function shapeRing(shape, pts) {
+  const [A] = pts;
+  const kx = 111320 * Math.cos(A[1] * Math.PI / 180), ky = 110540;  // metres per degree
+  const toM = p => [(p[0] - A[0]) * kx, (p[1] - A[1]) * ky];
+  const toLL = ([x, y]) => [A[0] + x / kx, A[1] + y / ky];
+  if (shape === "rect") {
+    const [bx, by] = toM(pts[1]), [cx, cy] = toM(pts[2]);
+    const len = Math.hypot(bx, by);
+    if (!len) return null;
+    const nx = -by / len, ny = bx / len;             // unit normal to edge A-B
+    const w = cx * nx + cy * ny;                     // width: signed distance of C from the edge
+    return [toLL([0, 0]), toLL([bx, by]), toLL([bx + nx * w, by + ny * w]), toLL([nx * w, ny * w]), toLL([0, 0])];
+  }
+  const [bx, by] = toM(pts[1]);
+  const r = Math.hypot(bx, by);
+  const ring = [];
+  for (let i = 0; i <= 64; i++) {
+    const t = 2 * Math.PI * i / 64;
+    ring.push(toLL([r * Math.cos(t), r * Math.sin(t)]));
+  }
+  return ring;
+}
+function drawPreview(cursor) {
+  previewLayer.clearLayers();
+  if (splitShape && cursor && splitPts.length === SHAPE_CLICKS[splitShape] - 1) {
+    const ring = shapeRing(splitShape, [...splitPts, cursor].map(p => [p.lng, p.lat]));
+    if (ring) L.polygon(ring.map(([x, y]) => [y, x]), { color: "#fff", weight: 2, dashArray: "6 4", fillOpacity: 0.1 }).addTo(previewLayer);
+  }
+  const pts = cursor && !splitShape ? [...splitPts, cursor] : splitPts;
+  if (pts.length >= 2) L.polyline(pts, { color: "#fff", weight: 2, dashArray: "6 4" }).addTo(previewLayer);
+  for (const p of splitPts) L.circleMarker(p, { radius: 4, color: "#fff", fillColor: "#06c", fillOpacity: 1 }).addTo(previewLayer);
+}
+// Replace the selected part with pieces; the first piece is selected (for a shape, the inside).
+function applyPieces(pieces) {
+  const b = cache.get(selBid), part = b.parts[selPart];
+  if (b.parts.length - 1 + pieces.length > MAX_PARTS) return say(`A footprint can have at most ${MAX_PARTS} parts.`);
+  pushUndo([selBid]);
+  b.parts.splice(selPart, 1, ...pieces.map(g => ({ roof_type: part.roof_type, geometry: g })));
+  setSelection([{ bid: selBid, k: 0 }]);
+  noteDone(selBid);
+  scheduleSave();
+  say(`Split into ${pieces.length} parts.`);
+  draw();
+}
+function finishSplit() {
+  // drop repeated clicks closer than 1 cm, which would give a zero-length segment
+  const raw = splitPts.map(p => [p.lng, p.lat]);
+  const pts = raw.filter((p, i) => i === 0 || Math.hypot(
+    (p[0] - raw[i - 1][0]) * 111320 * Math.cos(p[1] * Math.PI / 180), (p[1] - raw[i - 1][1]) * 110540) > 0.01);
+  if (pts.length < 2) return say("Click at least two points for the cut line, or Esc to cancel.");
+  const part = cache.get(selBid).parts[selPart];
+  const pieces = splitGeom(part.geometry, pts);
+  cancelSplit();
+  if (!pieces) { draw(); return say("That line does not cut the selected part into two pieces."); }
+  applyPieces(pieces);
+}
+// Rectangle or circle cut: the inside piece and the outside remainder.
+function finishShape() {
+  const ring = shapeRing(splitShape, splitPts.map(p => [p.lng, p.lat]));
+  const part = cache.get(selBid).parts[selPart];
+  cancelSplit();
+  if (!ring || areaM2({ type: "Polygon", coordinates: [ring] }) < MIN_PIECE_M2) { draw(); return say("The shape is too small."); }
+  const inside = polygonClipping.intersection(polygons(part.geometry), [ring]);
+  const outside = polygonClipping.difference(polygons(part.geometry), [ring]);
+  const toGeom = poly => ({ type: "MultiPolygon", coordinates: [poly] });
+  const insideG = inside.map(toGeom).filter(g => areaM2(g) >= MIN_PIECE_M2);
+  const outsideG = outside.map(toGeom).filter(g => areaM2(g) >= MIN_PIECE_M2);
+  if (!insideG.length || !outsideG.length) { draw(); return say("The shape does not cut the selected part into two pieces."); }
+  applyPieces([...insideG, ...outsideG]);
+}
+
+// ---- map and controls ----
+function setupMap() {
+  map = L.map("map", { maxZoom: 22, preferCanvas: true });
+  L.tileLayer("/tiles/{z}/{x}/{y}.png", { maxNativeZoom: 22, maxZoom: 22 }).addTo(map);
+  drawn = L.layerGroup().addTo(map);
+  previewLayer = L.layerGroup().addTo(map);
+  map.on("moveend", loadView);
+  map.on("click", e => {
+    if (splitMode) {
+      splitPts.push(e.latlng);
+      if (splitShape && splitPts.length === SHAPE_CLICKS[splitShape]) return finishShape();
+      return drawPreview(null);
+    }
+    const hit = partAt(e.latlng.lng, e.latlng.lat);
+    const shift = e.originalEvent && e.originalEvent.shiftKey;
+    if (!hit) {
+      if (!shift) setSelection([]);
+    } else {
+      cur = orderIdx.get(hit.bid) ?? cur;
+      if (!shift) setSelection([{ bid: hit.bid, k: hit.k }]);
+      else {
+        // shift-click: add or remove this part; selection may span several footprints
+        const list = [...selected];
+        const i = list.findIndex(s => s.bid === hit.bid && s.k === hit.k);
+        if (i >= 0) list.splice(i, 1);
+        else list.push({ bid: hit.bid, k: hit.k });
+        setSelection(list);
+      }
+    }
+    draw();
+  });
+  map.on("mousemove", e => {
+    lastPointer = e.latlng;
+    if (splitMode) drawPreview(e.latlng);
+  });
+}
+
+function buildTypeButtons() {
+  KEYS.forEach((k, i) => {
+    const btn = document.createElement("button");
+    btn.dataset.k = k;
+    const sw = document.createElement("span");
+    sw.className = "sw";
+    sw.style.background = CLASSES[k].color;
+    const key = KEY_OF[k] ?? (i + 1);  // Q/E for wood and mud, numbers for the rest
+    const cnt = document.createElement("span");
+    cnt.className = "cnt";
+    cnt.dataset.k = k;
+    btn.append(`${key}. `, sw, CLASSES[k].label, " ", cnt);
+    btn.onclick = () => setType(k);
+    $("types").appendChild(btn);
+  });
+}
+
+// Replace the labels of the buildings in an exported GeoJSON, then reload so the view matches the server.
+async function importLabels(e) {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  if (!(await flush())) return say("Fix the save error before importing.");
+  if (!confirm(`Import ${file.name}? Buildings in the file replace their current labels. The server keeps a backup of the current labels.`)) return;
+  setStatus("Importing…");
+  try {
+    const r = await fetch("/api/import", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: await file.text(),
+    });
+    const body = await r.json();
+    if (!r.ok) throw new Error(body.error || r.status);
+    say(`Imported ${body.buildings} buildings (${body.parts} parts).` +
+      (body.skipped_unknown ? ` ${body.skipped_unknown} unknown IDs skipped.` : "") + " Reloading…");
+    setTimeout(() => location.reload(), 1500);
+  } catch (err) {
+    setStatus("Import failed");
+    say("Import failed: " + err.message);
+  }
+}
+
+function bindUi() {
+  $("import").onclick = () => $("importfile").click();
+  $("importfile").onchange = importLabels;
+  buildTypeButtons();
+  $("prev").onclick = () => step(-1);
+  $("next").onclick = () => step(1);
+  $("skipdone").checked = localStorage.getItem("skipdone") === "1";
+  $("skipdone").onchange = e => {
+    localStorage.setItem("skipdone", e.target.checked ? "1" : "0");
+    e.target.blur();  // so the arrow keys keep working after clicking the box
+  };
+  $("todo").onclick = nextUnlabelled;
+  $("split").onclick = toggleSplit;
+  $("rectsplit").onclick = () => startSplit("rect");
+  $("circsplit").onclick = () => startSplit("circle");
+  $("undo").onclick = undo;
+  $("clear").onclick = () => setType(null);
+  $("accept").onclick = acceptSuggestion;
+  $("acceptnext").onclick = acceptAndNext;
+  $("selall").onclick = selectAll;
+  $("merge").onclick = mergeSelected;
+  $("reset").onclick = resetSelected;
+  document.addEventListener("keydown", e => {
+    if (e.target.matches("input, textarea, select")) return;
+    if (e.ctrlKey || e.metaKey) {
+      if (e.key.toLowerCase() === "z") { e.preventDefault(); undo(); }
+      return;
+    }
+    if (e.key === "`") return acceptSuggestion();
+    if (e.key === "n" || e.key === "N") return acceptAndNext();
+    if (e.key === "b" || e.key === "B") return startSplit("rect");
+    if (e.key === "c" || e.key === "C") return startSplit("circle");
+    if (/^[1-9]$/.test(e.key)) return setType(KEYS[+e.key - 1]);
+    if (e.key === "q" || e.key === "Q") return setType("wood_planks");
+    if (e.key === "e" || e.key === "E") return setType("mud");
+    if (e.key === "0") return setType(null);
+    if (e.key === "s" || e.key === "S") return toggleSplit();
+    if (e.key === "Escape") { cancelSplit(); draw(); return say(""); }
+    if (splitMode && e.key === "Enter") return finishSplit();
+    if (splitMode && e.key === "Backspace") { e.preventDefault(); splitPts.pop(); return drawPreview(null); }
+    if (e.key === "Tab") { e.preventDefault(); return cyclePart(); }
+    if (e.key === "m" || e.key === "M") return mergeSelected();
+    if (e.key === "a" || e.key === "A") return selectAll();
+    if (e.key === "r" || e.key === "R") return resetSelected();
+    if (e.key === "ArrowLeft") return step(-1);
+    if (e.key === "ArrowRight") return step(1);
+  });
+}
+
+async function init() {
+  setupMap();
+  bindUi();
+  const t = await api("/api/tiles");
+  const [w, s, e, n] = t.bounds;
+  map.fitBounds([[s, w], [n, e]]);
+  const nav = await api("/api/nav");
+  order = nav.order;
+  orderIdx = new Map(order.map((bid, i) => [bid, i]));
+  doneSet = new Set(nav.done);
+  setInterval(updatePace, 5000);
+  updatePace();
+  await refreshCounts();
+  // open the footprint named in the URL (?b=<building_id>), else the first unlabelled one
+  const wanted = new URLSearchParams(location.search).get("b");
+  let start = wanted && orderIdx.has(wanted) ? orderIdx.get(wanted) : -1;
+  if (start < 0) start = order.findIndex(bid => !doneSet.has(bid));
+  await goTo(start < 0 ? 0 : start);
+  if (wanted && !orderIdx.has(wanted)) say(`Building ${wanted} is not in the footprint list.`);
+}
+init().catch(err => say("Failed to start: " + err.message));
+</script>
+</body>
+</html>

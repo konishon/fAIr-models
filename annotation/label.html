@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Roof material labeling</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.css">
+<link rel="stylesheet" href="/label/style.css">
+<script defer src="https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.js"></script>
+<script>
+window.ROOF_LABEL_CONFIG = {
+  endpoint: "/api/guided",
+  imagery: `${location.protocol}//${location.hostname}:${location.protocol === "https:" ? "8443" : "8772"}/tiles/{z}/{x}/{y}.png`
+};
+</script>
+<script type="module" src="/label/editor.js"></script>
+</head>
+<body><noscript>Enable JavaScript to label roof materials.</noscript></body>
+</html>
