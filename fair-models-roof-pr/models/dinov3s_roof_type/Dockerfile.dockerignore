@@ -1,0 +1,6 @@
+*
+!models/dinov3s_roof_type/
+!models/conftest.py
+!models/test_integration.py
+models/dinov3s_roof_type/artifacts/
+models/dinov3s_roof_type/__pycache__/

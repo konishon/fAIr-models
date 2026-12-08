@@ -1,0 +1,566 @@
+{
+  "type": "Feature",
+  "stac_version": "1.1.0",
+  "stac_extensions": [
+    "https://stac-extensions.github.io/mlm/v1.5.1/schema.json",
+    "https://stac-extensions.github.io/version/v1.2.0/schema.json",
+    "https://stac-extensions.github.io/classification/v2.0.0/schema.json",
+    "https://stac-extensions.github.io/file/v2.1.0/schema.json",
+    "https://stac-extensions.github.io/raster/v1.1.0/schema.json",
+    "https://stac-extensions.github.io/datacube/v2.3.0/schema.json",
+    "https://hotosm.github.io/fAIr-models/schemas/v1.0.0/base-model/schema.json"
+  ],
+  "id": "dinov3s-roof-type",
+  "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+      [
+        [-180, -90],
+        [180, -90],
+        [180, 90],
+        [-180, 90],
+        [-180, -90]
+      ]
+    ]
+  },
+  "bbox": [-180, -90, 180, 90],
+  "properties": {
+    "datetime": "2026-01-01T00:00:00Z",
+    "created": "2026-01-01T00:00:00Z",
+    "updated": "2026-01-01T00:00:00Z",
+    "title": "Roof Material Segmentation (DINOv3-ViT-S/16 + UperNet)",
+    "description": "Draft six-class roof-material segmentation. Frozen DINOv3 ViT-S/16 encoder, pretrained HOT pyramid/decoder/auxiliary features, and new main/auxiliary material classifiers. No trained roof weights or validated roof accuracy are released.",
+    "mlm:name": "dinov3s-roof-type",
+    "mlm:architecture": "Frozen DINOv3 ViT-S/16 + pretrained HOT UperNet features + six-class main/auxiliary heads",
+    "mlm:tasks": ["semantic-segmentation"],
+    "mlm:framework": "PyTorch",
+    "mlm:pretrained": true,
+    "mlm:pretrained_source": "https://huggingface.co/kshitijrajsharma/dinov3-hot-buildings/resolve/main/dinov3s_upernet_hot.ckpt",
+    "fair:preview": {
+      "center": [85.5205, 27.6295],
+      "zoom": {
+        "recommended": 19,
+        "min": 14,
+        "max": 22
+      },
+      "imagery": {
+        "url": "https://tiles.openaerialmap.org/62d85d11d8499800053796c1/0/62d85d11d8499800053796c2/{z}/{x}/{y}",
+        "type": "tms",
+        "name": "OpenAerialMap - Banepa",
+        "attribution": "OpenAerialMap"
+      },
+      "place": {
+        "name": "Banepa",
+        "country": "Nepal",
+        "country_code": "NP"
+      }
+    },
+    "keywords": ["building", "roof", "semantic-segmentation", "polygon"],
+    "license": "other",
+    "version": "1",
+    "deprecated": false,
+    "providers": [
+      {
+        "name": "NAXA",
+        "roles": ["producer"],
+        "url": "https://naxa.com.np",
+        "description": "GeoICT/GeoAI company, Kathmandu, Nepal"
+      },
+      {
+        "name": "HOTOSM",
+        "roles": ["host"],
+        "url": "https://www.hotosm.org",
+        "description": "Humanitarian OpenStreetMap Team"
+      }
+    ],
+    "fair:metrics_spec": [
+      {
+        "key": "iou_background",
+        "name": "Background IoU",
+        "description": "Pixel IoU of the non-roof background class on the held-out val chips."
+      },
+      {
+        "key": "iou_cgi",
+        "name": "CGI (metal) IoU",
+        "description": "Pixel IoU of the corrugated metal or fibre-cement sheet roof class on the held-out val chips."
+      },
+      {
+        "key": "iou_concrete",
+        "name": "Concrete IoU",
+        "description": "Pixel IoU of the concrete roof class on the held-out val chips."
+      },
+      {
+        "key": "iou_tile",
+        "name": "Tile IoU",
+        "description": "Pixel IoU of the clay-or-slate tile roof class on the held-out val chips."
+      },
+      {
+        "key": "iou_thatch",
+        "name": "Thatch IoU",
+        "description": "Pixel IoU of the thatch-or-straw roof class on the held-out val chips."
+      },
+      {
+        "key": "iou_other",
+        "name": "Other IoU",
+        "description": "Pixel IoU of the other roof class (a recognisable rare material such as thatch, wood or mud) on the held-out val chips."
+      },
+      {
+        "key": "mean_iou",
+        "name": "Mean IoU",
+        "description": "Mean IoU across the five roof classes, excluding background; undefined unless all five have validation truth support."
+      },
+      {
+        "key": "supported_roof_miou",
+        "name": "Supported roof IoU",
+        "description": "Mean over roof classes with validation truth support. Never presented as the official five-class mean when classes are absent."
+      },
+      {
+        "key": "precision_background",
+        "name": "background precision",
+        "description": "Validation precision for background; undefined values are omitted from scalar logs and retained as null in reports."
+      },
+      {
+        "key": "recall_background",
+        "name": "background recall",
+        "description": "Validation recall for background; undefined values are omitted from scalar logs and retained as null in reports."
+      },
+      {
+        "key": "f1_background",
+        "name": "background f1",
+        "description": "Validation f1 for background; undefined values are omitted from scalar logs and retained as null in reports."
+      },
+      {
+        "key": "precision_cgi",
+        "name": "cgi precision",
+        "description": "Validation precision for cgi; undefined values are omitted from scalar logs and retained as null in reports."
+      },
+      {
+        "key": "recall_cgi",
+        "name": "cgi recall",
+        "description": "Validation recall for cgi; undefined values are omitted from scalar logs and retained as null in reports."
+      },
+      {
+        "key": "f1_cgi",
+        "name": "cgi f1",
+        "description": "Validation f1 for cgi; undefined values are omitted from scalar logs and retained as null in reports."
+      },
+      {
+        "key": "precision_concrete",
+        "name": "concrete precision",
+        "description": "Validation precision for concrete; undefined values are omitted from scalar logs and retained as null in reports."
+      },
+      {
+        "key": "recall_concrete",
+        "name": "concrete recall",
+        "description": "Validation recall for concrete; undefined values are omitted from scalar logs and retained as null in reports."
+      },
+      {
+        "key": "f1_concrete",
+        "name": "concrete f1",
+        "description": "Validation f1 for concrete; undefined values are omitted from scalar logs and retained as null in reports."
+      },
+      {
+        "key": "precision_tile",
+        "name": "tile precision",
+        "description": "Validation precision for tile; undefined values are omitted from scalar logs and retained as null in reports."
+      },
+      {
+        "key": "recall_tile",
+        "name": "tile recall",
+        "description": "Validation recall for tile; undefined values are omitted from scalar logs and retained as null in reports."
+      },
+      {
+        "key": "f1_tile",
+        "name": "tile f1",
+        "description": "Validation f1 for tile; undefined values are omitted from scalar logs and retained as null in reports."
+      },
+      {
+        "key": "precision_thatch",
+        "name": "thatch precision",
+        "description": "Validation precision for thatch; undefined values are omitted from scalar logs and retained as null in reports."
+      },
+      {
+        "key": "recall_thatch",
+        "name": "thatch recall",
+        "description": "Validation recall for thatch; undefined values are omitted from scalar logs and retained as null in reports."
+      },
+      {
+        "key": "f1_thatch",
+        "name": "thatch f1",
+        "description": "Validation f1 for thatch; undefined values are omitted from scalar logs and retained as null in reports."
+      },
+      {
+        "key": "precision_other",
+        "name": "other precision",
+        "description": "Validation precision for other; undefined values are omitted from scalar logs and retained as null in reports."
+      },
+      {
+        "key": "recall_other",
+        "name": "other recall",
+        "description": "Validation recall for other; undefined values are omitted from scalar logs and retained as null in reports."
+      },
+      {
+        "key": "f1_other",
+        "name": "other f1",
+        "description": "Validation f1 for other; undefined values are omitted from scalar logs and retained as null in reports."
+      }
+    ],
+    "fair:split_spec": {
+      "strategy": "prepared_spatial_holdout",
+      "default_ratio": 0.15,
+      "seed": 42,
+      "description": "Preserve prepared geographic train/validation tags and exclude final test chips. Untagged fAIr chips use seeded whole geographic blocks with a 120 m gap; val_ratio and split_seed apply only to this fallback."
+    },
+    "fair:hyperparameters_spec": [
+      {
+        "key": "val_ratio",
+        "name": "Validation ratio",
+        "description": "Validation block fraction for untagged imagery only; prepared assignments are immutable.",
+        "type": "float",
+        "default": 0.15,
+        "min": 0.1,
+        "max": 0.5
+      },
+      {
+        "key": "split_seed",
+        "name": "Split seed",
+        "description": "Whole-block fallback allocation and training seed; prepared assignments are immutable.",
+        "type": "int",
+        "default": 42,
+        "min": 0,
+        "max": 100000
+      },
+      {
+        "key": "epochs",
+        "name": "Epochs",
+        "description": "Maximum decoder/head epochs; early stopping restores the best validation checkpoint.",
+        "type": "int",
+        "default": 30,
+        "min": 1,
+        "max": 200
+      },
+      {
+        "key": "batch_size",
+        "name": "Batch size",
+        "description": "Training batch size.",
+        "type": "int",
+        "default": 4,
+        "min": 1,
+        "max": 64
+      },
+      {
+        "key": "learning_rate",
+        "name": "Learning rate",
+        "description": "AdamW learning rate for the decoder; encoder remains frozen.",
+        "type": "float",
+        "default": 5e-5,
+        "min": 1e-6,
+        "max": 0.01
+      },
+      {
+        "key": "weight_decay",
+        "name": "Weight decay",
+        "description": "AdamW weight decay for the decoder and head.",
+        "type": "float",
+        "default": 0.01,
+        "min": 0.0,
+        "max": 0.1
+      },
+      {
+        "key": "confidence_threshold",
+        "name": "Confidence threshold",
+        "description": "Minimum softmax probability for a pixel's predicted class to be kept; below this it falls back to background.",
+        "type": "float",
+        "default": 0.5,
+        "min": 0.0,
+        "max": 1.0
+      },
+      {
+        "key": "head_learning_rate",
+        "name": "Head learning rate",
+        "default": 0.001,
+        "type": "float",
+        "min": 1e-6,
+        "max": 0.01,
+        "description": "AdamW learning rate for the six-class head."
+      },
+      {
+        "key": "early_stop_patience",
+        "name": "Early stopping patience",
+        "default": 5,
+        "type": "int",
+        "min": 1,
+        "max": 50,
+        "description": "Stop after this many epochs without improvement."
+      },
+      {
+        "key": "dice_weight",
+        "name": "Dice loss weight",
+        "default": 0.0,
+        "type": "float",
+        "min": 0.0,
+        "max": 1.0,
+        "description": "Optional Dice term on reviewed pixels; baseline uses weighted cross entropy only."
+      },
+      {
+        "key": "auxiliary_loss_weight",
+        "name": "Auxiliary loss weight",
+        "type": "float",
+        "default": 0.4,
+        "min": 0.0,
+        "max": 1.0,
+        "description": "Weight of the six-class auxiliary CE/Dice objective during training; exported inference uses only main logits."
+      }
+    ],
+    "mlm:input": [
+      {
+        "name": "image",
+        "bands": [
+          {
+            "name": "red"
+          },
+          {
+            "name": "green"
+          },
+          {
+            "name": "blue"
+          }
+        ],
+        "input": {
+          "shape": [-1, 3, 256, 256],
+          "dim_order": ["batch", "bands", "height", "width"],
+          "data_type": "float32"
+        },
+        "pre_processing_function": {
+          "format": "python",
+          "expression": "models.dinov3s_roof_type.pipeline:preprocess"
+        }
+      }
+    ],
+    "mlm:output": [
+      {
+        "name": "roof material logits",
+        "tasks": ["semantic-segmentation"],
+        "result": {
+          "shape": [-1, 6, 256, 256],
+          "dim_order": ["batch", "channel", "height", "width"],
+          "data_type": "float32"
+        },
+        "classification:classes": [
+          {
+            "name": "background",
+            "value": 0,
+            "description": "Non-roof pixels"
+          },
+          {
+            "name": "cgi",
+            "value": 1,
+            "description": "Corrugated galvanized iron (metal) or asbestos/fibre-cement sheet roofing"
+          },
+          {
+            "name": "concrete",
+            "value": 2,
+            "description": "Concrete roofing"
+          },
+          {
+            "name": "tile",
+            "value": 3,
+            "description": "Clay or slate tile roofing"
+          },
+          {
+            "name": "thatch",
+            "value": 4,
+            "description": "Thatch or straw roofing"
+          },
+          {
+            "name": "other",
+            "value": 5,
+            "description": "Other recognisable roofing (thatch, wood, mud, stone slate)"
+          }
+        ],
+        "post_processing_function": {
+          "format": "python",
+          "expression": "models.dinov3s_roof_type.pipeline:postprocess"
+        },
+        "bands": []
+      },
+      {
+        "name": "roof material zones",
+        "description": "Material polygons after normalized probability blending on the training grid; confidence is mean corresponding class probability over each polygon.",
+        "tasks": ["semantic-segmentation"],
+        "result": {
+          "shape": [-1, 3],
+          "dim_order": ["batch", "variables"],
+          "data_type": "float32"
+        },
+        "variables": ["class", "label", "confidence"],
+        "classification:classes": [
+          {
+            "name": "cgi",
+            "value": 1,
+            "description": "Corrugated galvanized iron (metal) or asbestos/fibre-cement sheet roofing"
+          },
+          {
+            "name": "concrete",
+            "value": 2,
+            "description": "Concrete roofing"
+          },
+          {
+            "name": "tile",
+            "value": 3,
+            "description": "Clay or slate tile roofing"
+          },
+          {
+            "name": "thatch",
+            "value": 4,
+            "description": "Thatch or straw roofing"
+          },
+          {
+            "name": "other",
+            "value": 5,
+            "description": "Other recognisable roofing (thatch, wood, mud, stone slate)"
+          }
+        ],
+        "post_processing_function": {
+          "format": "python",
+          "expression": "models.dinov3s_roof_type.pipeline:postprocess"
+        }
+      }
+    ],
+    "cube:dimensions": {
+      "features": {
+        "type": "geometry",
+        "bbox": [-180, -90, 180, 90],
+        "geometry_types": ["Polygon"],
+        "reference_system": 4326
+      }
+    },
+    "cube:variables": {
+      "label": {
+        "dimensions": ["features"],
+        "type": "data",
+        "description": "Name of the predicted roof material class.",
+        "values": ["cgi", "concrete", "tile", "thatch", "other"]
+      },
+      "class": {
+        "dimensions": ["features"],
+        "type": "data",
+        "description": "Predicted class value (1-5; background pixels are not vectorised).",
+        "values": [1, 2, 3, 4, 5],
+        "data_type": "uint8"
+      },
+      "confidence": {
+        "dimensions": ["features"],
+        "type": "data",
+        "data_type": "float32",
+        "extent": [0, 1],
+        "description": "Mean blended probability of the predicted material over polygon pixels; not a calibrated accuracy estimate."
+      }
+    },
+    "mlm:hyperparameters": {
+      "training.val_ratio": 0.15,
+      "training.split_seed": 42,
+      "training.epochs": 30,
+      "training.batch_size": 4,
+      "training.learning_rate": 5e-5,
+      "training.weight_decay": 0.01,
+      "inference.confidence_threshold": 0.5,
+      "training.head_learning_rate": 0.001,
+      "training.early_stop_patience": 5,
+      "training.dice_weight": 0.0,
+      "training.auxiliary_loss_weight": 0.4
+    },
+    "mlm:framework_version": "2.14.0"
+  },
+  "assets": {
+    "checkpoint": {
+      "href": "https://huggingface.co/kshitijrajsharma/dinov3-hot-buildings/resolve/main/dinov3s_upernet_hot.ckpt",
+      "type": "application/octet-stream; framework=pytorch",
+      "title": "Pretrained HOT pyramid, UperNet and auxiliary feature weights; final classifiers are replaced",
+      "roles": ["mlm:model", "mlm:weights"],
+      "mlm:artifact_type": "torch.save",
+      "raster:bands": [
+        {
+          "name": "red"
+        },
+        {
+          "name": "green"
+        },
+        {
+          "name": "blue"
+        }
+      ]
+    },
+    "model": {
+      "href": "https://huggingface.co/PENDING/dinov3s-roof-type/resolve/main/model.onnx",
+      "type": "application/octet-stream; framework=onnx",
+      "title": "PENDING: publish trained roof ONNX before merging; see README release blockers",
+      "roles": ["mlm:model", "mlm:compiled"],
+      "mlm:artifact_type": "onnx",
+      "raster:bands": [
+        {
+          "name": "red"
+        },
+        {
+          "name": "green"
+        },
+        {
+          "name": "blue"
+        }
+      ]
+    },
+    "source-code": {
+      "href": "https://github.com/hotosm/fAIr-models/tree/develop/models/dinov3s_roof_type",
+      "type": "text/html",
+      "roles": ["code"],
+      "mlm:entrypoint": "models.dinov3s_roof_type.pipeline:predict"
+    },
+    "mlm:training": {
+      "href": "ghcr.io/hotosm/fair-models/dinov3s_roof_type:dev",
+      "type": "application/vnd.oci.image.index.v1+json",
+      "title": "Training runtime image",
+      "roles": ["mlm:training-runtime"],
+      "mlm:accelerator": "cuda",
+      "mlm:accelerator_count": 1
+    },
+    "mlm:inference": {
+      "href": "ghcr.io/hotosm/fair-models/dinov3s_roof_type:dev-inference",
+      "type": "application/vnd.oci.image.index.v1+json",
+      "title": "Inference runtime image",
+      "roles": ["mlm:inference-runtime"],
+      "mlm:accelerator": "amd64"
+    },
+    "readme": {
+      "href": "https://raw.githubusercontent.com/hotosm/fAIr-models/refs/heads/develop/models/dinov3s_roof_type/README.md",
+      "type": "text/markdown",
+      "title": "Model README",
+      "roles": ["metadata"]
+    },
+    "encoder": {
+      "href": "https://huggingface.co/kshitijrajsharma/dinov3/resolve/main/dinov3_vits16_pretrain_lvd1689m-08c60483.pth",
+      "type": "application/octet-stream; framework=pytorch",
+      "title": "Frozen DINOv3 ViT-S/16 encoder weights loaded separately",
+      "roles": ["mlm:model", "mlm:weights"],
+      "mlm:artifact_type": "torch.save",
+      "raster:bands": [
+        {
+          "name": "red"
+        },
+        {
+          "name": "green"
+        },
+        {
+          "name": "blue"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "rel": "license",
+      "href": "https://github.com/facebookresearch/dinov3/blob/main/LICENSE.md",
+      "type": "text/markdown",
+      "title": "DINOv3 license terms; registry support requires maintainer review"
+    }
+  ]
+}
